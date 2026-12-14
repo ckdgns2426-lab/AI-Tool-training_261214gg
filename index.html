@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>수박 게임 – 비트코인 에디션</title>
+<script src="https://cdn.jsdelivr.net/npm/matter-js@0.20.0/build/matter.min.js"></script>
+<style>
+body{margin:0;min-height:100vh;background:#f8ecd0;color:#5a3a1e;font-family:system-ui,sans-serif;padding:32px 16px;box-sizing:border-box}
+header{text-align:center;margin-bottom:24px}h1{font-size:36px;font-weight:900;margin:0}.btc{color:#f2931a}
+header p{font-size:14px;color:#8a7560;margin:4px 0}
+.wrap{display:flex;gap:32px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+aside{width:224px;display:flex;flex-direction:column;gap:12px}
+.card{background:#fff;border-radius:18px;padding:16px;box-shadow:0 1px 3px #0001}
+.card.b{background:#f2931a;color:#fff;box-shadow:0 10px 30px -10px #f2931a99}
+.lbl{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;opacity:.8;margin:0}
+.mono{font-family:ui-monospace,monospace;font-weight:700}
+.game{position:relative;width:100%;max-width:420px}
+canvas{display:block;width:100%;aspect-ratio:420/620;touch-action:none;background:#f0dcae;border:4px solid #a8783f;border-top:0;border-radius:0 0 30px 30px;box-shadow:0 20px 25px -5px #0003}
+.next{position:absolute;right:12px;top:12px;background:#fffc;border-radius:99px;padding:4px 12px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px}
+.over{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#5a3a1eb3;color:#fff;border-radius:0 0 30px 30px}
+button{background:#f2931a;color:#fff;border:0;border-radius:99px;padding:8px 24px;font-weight:700;font-size:16px;cursor:pointer}
+</style></head><body>
+<header><h1>🍉 수박 게임 <span class="btc">₿</span></h1><p>같은 과일을 합치면 진화해요. 합칠 때마다 비트코인이 쌓입니다! (클릭/터치 또는 ←→ + 스페이스)</p></header>
+<div class="wrap">
+<aside>
+<div class="card b"><p class="lbl">채굴한 비트코인</p><p class="mono" style="font-size:24px;margin:4px 0" id="btc">₿ 0.00000000</p><p style="font-size:14px;margin:0;opacity:.8" id="sats">0 sats</p><p class="mono" id="pop" style="font-size:14px;margin:4px 0 0"></p></div>
+<div class="card"><p class="lbl" style="color:#8a7560">최고 기록</p><p class="mono" style="font-size:18px;margin:4px 0 0" id="best">₿ 0.00000000</p></div>
+<div class="card"><p class="lbl" style="color:#8a7560">진화 순서</p><div id="order" style="font-size:20px;margin-top:8px"></div></div>
+</aside>
+<div class="game"><div class="next">다음 <span id="next" style="font-size:24px"></span></div><canvas id="c"></canvas>
+<div class="over" id="over"><p style="font-size:30px;font-weight:900;margin:0">게임 오버</p><p class="mono" style="font-size:20px;margin:0" id="final"></p><button id="again">다시 하기</button></div></div>
+</div>
+<script>
+const FRUITS=[["체리","🍒",17,"#c8303a"],["딸기","🍓",24,"#e0384a"],["포도","🍇",32,"#7a3aa0"],["한라봉","🍊",37,"#f0a030"],["감","🟠",46,"#e57a28"],["사과","🍎",57,"#d02a2a"],["배","🍐",66,"#e0dc70"],["복숭아","🍑",77,"#f4b8a4"],["파인애플","🍍",90,"#f0d050"],["멜론","🍈",106,"#b8dc88"],["수박","🍉",125,"#3a9a4a"]];
+const W=420,H=620,TOP=90,DANGER=110,SATS=1000,fmt=p=>(p*SATS/1e8).toFixed(8),rnd=()=>Math.floor(Math.random()*5);
+const $=id=>document.getElementById(id);
+$("order").innerHTML=FRUITS.map(f=>`<span title="${f[0]}">${f[1]}</span>`).join("");
+let best=Number(localStorage.getItem("suika-best")||0);$("best").textContent="₿ "+fmt(best);
+const canvas=$("c"),ctx=canvas.getContext("2d"),dpr=devicePixelRatio||1;canvas.width=W*dpr;canvas.height=H*dpr;ctx.scale(dpr,dpr);
+const {Engine,Bodies,Composite,Events,Body}=Matter;
+let engine,cur,nxt,x,canDrop,ended,pts,merging,born,overSince;
+function setScore(){$("btc").textContent="₿ "+fmt(pts);$("sats").textContent=(pts*SATS).toLocaleString()+" sats"}
+function make(l,px,py){const b=Bodies.circle(px,py,FRUITS[l][2],{restitution:.15,friction:.1,density:.001});b.lvl=l;born.set(b.id,performance.now());Composite.add(engine.world,b);return b}
+function start(){
+ if(engine)Engine.clear(engine);
+ engine=Engine.create({gravity:{x:0,y:1.1}});const wall={isStatic:true,friction:.3};
+ Composite.add(engine.world,[Bodies.rectangle(W/2,H+30,W+100,60,wall),Bodies.rectangle(-30,H/2,60,H*2,wall),Bodies.rectangle(W+30,H/2,60,H*2,wall)]);
+ cur=rnd();nxt=rnd();$("next").textContent=FRUITS[nxt][1];x=W/2;canDrop=true;ended=false;pts=0;merging=new Set();born=new Map();overSince=0;setScore();$("pop").textContent="";$("over").style.display="none";
+ Events.on(engine,"collisionStart",e=>{for(const p of e.pairs){const a=p.bodyA,b=p.bodyB;if(a.lvl===undefined||a.lvl!==b.lvl||merging.has(a.id)||merging.has(b.id))continue;
+  merging.add(a.id);merging.add(b.id);Composite.remove(engine.world,[a,b]);const l=a.lvl,g=(l+1)*(l+2)/2;pts+=g;setScore();$("pop").textContent="+"+(g*SATS).toLocaleString()+" sats";
+  if(l<FRUITS.length-1){const nb=make(l+1,(a.position.x+b.position.x)/2,(a.position.y+b.position.y)/2);Body.setVelocity(nb,{x:0,y:-1})}}});
+}
+function drop(){if(!canDrop||ended)return;canDrop=false;const r=FRUITS[cur][2];make(cur,Math.min(W-r,Math.max(r,x)),TOP-30);cur=nxt;nxt=rnd();$("next").textContent=FRUITS[nxt][1];setTimeout(()=>canDrop=true,550)}
+const move=cx=>{const r=canvas.getBoundingClientRect();x=(cx-r.left)/r.width*W};
+canvas.addEventListener("pointermove",e=>move(e.clientX));canvas.addEventListener("pointerup",e=>{move(e.clientX);drop()});
+addEventListener("keydown",e=>{if(e.key==="ArrowLeft")x-=15;if(e.key==="ArrowRight")x+=15;if(e.key===" "){e.preventDefault();drop()}});
+$("again").onclick=start;
+function drawFruit(l,px,py,ang,al=1){const f=FRUITS[l],r=f[2];ctx.save();ctx.globalAlpha=al;ctx.translate(px,py);ctx.rotate(ang);
+ ctx.beginPath();ctx.arc(0,0,r,0,7);ctx.fillStyle=f[3];ctx.fill();ctx.lineWidth=2;ctx.strokeStyle="rgba(0,0,0,.15)";ctx.stroke();
+ ctx.beginPath();ctx.arc(-r*.35,-r*.35,r*.22,0,7);ctx.fillStyle="rgba(255,255,255,.35)";ctx.fill();
+ ctx.font=r*1.15+"px serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(f[1],0,r*.08);ctx.restore()}
+let last=performance.now();
+function loop(t){const dt=Math.min(16.667,t-last);last=t;if(!ended)Engine.update(engine,dt);ctx.clearRect(0,0,W,H);let danger=false;
+ for(const b of Composite.allBodies(engine.world)){if(b.lvl===undefined)continue;drawFruit(b.lvl,b.position.x,b.position.y,b.angle);
+  if(t-(born.get(b.id)??t)>1500&&b.position.y-FRUITS[b.lvl][2]<DANGER&&Math.abs(b.velocity.y)<.5)danger=true}
+ if(danger)overSince||=t;else overSince=0;
+ ctx.setLineDash([8,8]);ctx.lineWidth=2;ctx.strokeStyle=danger?"rgba(220,40,40,.9)":"rgba(120,70,20,.3)";ctx.beginPath();ctx.moveTo(0,DANGER);ctx.lineTo(W,DANGER);ctx.stroke();ctx.setLineDash([]);
+ if(!ended&&overSince&&t-overSince>2000){ended=true;$("final").textContent="₿ "+fmt(pts)+" 획득!";$("over").style.display="flex";
+  if(pts>best){best=pts;localStorage.setItem("suika-best",best);$("best").textContent="₿ "+fmt(best)}}
+ if(!ended){const r=FRUITS[cur][2],px=Math.min(W-r,Math.max(r,x));ctx.strokeStyle="rgba(255,255,255,.6)";ctx.beginPath();ctx.moveTo(px,TOP-30);ctx.lineTo(px,H);ctx.stroke();drawFruit(cur,px,TOP-30,0,canDrop?1:.4)}
+ requestAnimationFrame(loop)}
+start();requestAnimationFrame(loop);
+</script></body></html>
